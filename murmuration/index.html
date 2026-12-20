@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Murmuration</title>
+<meta name="claude:search" content="An interactive flock of starlings swirling across a dusk sky. Type a word and the birds fly into the shape of its letters, then scatter back into a murmuration. Tap the sky to startle the flock. A generative art toy, like a boids simulation.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--sky1:light-dark(#f6a96b,#2a1f4a);--sky2:light-dark(#c9637a,#120c26);--sky3:light-dark(#3b3566,#05030d);--ink:light-dark(#1a1230,#f3e8ff);--bird:light-dark(#140d22,#f6e7d7);--acc:#ffd36e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden}
+body{background:linear-gradient(180deg,var(--sky3) 0%,var(--sky2) 55%,var(--sky1) 100%);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{position:fixed;top:0;left:0;right:0;padding:20px 20px 0;pointer-events:none;color:#fff8ee;text-shadow:0 1px 12px #0006}
+h1{font:600 clamp(32px,6vw,52px)/1.05 Fraunces,Georgia,serif;margin:0}
+header p{margin:6px 0 0;max-width:36em;font-size:15px;opacity:.85}
+canvas{display:block;width:100vw;height:100vh;touch-action:none}
+form{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;width:min(520px,calc(100vw - 32px))}
+input{flex:1;font:16px Inter,sans-serif;padding:12px 16px;border-radius:999px;border:0;background:#fff8eecc;color:#1a1230;backdrop-filter:blur(6px)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button{font:500 16px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:999px;border:0;background:#1a1230;color:#fff8ee;cursor:pointer}
+button.ghost{background:#fff8ee33;color:#fff8ee}
+.hill{position:fixed;left:0;right:0;bottom:0;width:100%;height:16vh;pointer-events:none}
+</style>
+<header>
+<h1>Murmuration</h1>
+<p>A few hundred starlings, each following three small rules: stay close, don't collide, match your neighbours. Give them a word and watch them write it. Tap the sky to startle them.</p>
+</header>
+<canvas id="c" aria-label="Animated flock of birds"></canvas>
+<svg class="hill" viewBox="0 0 1000 160" preserveAspectRatio="none" aria-hidden="true"><path d="M0 120 C150 80 260 140 420 110 S700 60 850 100 S960 120 1000 95 V160 H0Z" fill="#0b0716"/><path d="M0 145 C200 120 380 150 560 135 S860 120 1000 140 V160 H0Z" fill="#05030a"/></svg>
+<form id="f">
+<input id="w" maxlength="14" placeholder="Type a word…" autocomplete="off" aria-label="Word for the flock to write">
+<button type="submit">Write</button>
+<button type="button" class="ghost" id="free">Release</button>
+</form>
+<script>
+{
+const cv=document.getElementById('c'),cx=cv.getContext('2d');
+let W,H,dpr;
+function size(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0)}
+size();addEventListener('resize',size);
+const N=Math.round(Math.min(900,Math.max(350,W*H/1500)));
+const B=[];for(let i=0;i<N;i++){const a=Math.random()*6.28;B.push({x:W*(.3+Math.random()*.4),y:H*(.25+Math.random()*.3),vx:Math.cos(a)*2,vy:Math.sin(a)*2,tx:null,ty:null})}
+let mode='flock',scare=null,t=0;
+const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+function targets(word){
+ const o=document.createElement('canvas'),ow=Math.min(W-32,900),oh=Math.min(H*.45,260);o.width=ow;o.height=oh;const g=o.getContext('2d');
+ let fs=oh*.85;g.font=`600 ${fs}px Fraunces,Georgia,serif`;const mw=g.measureText(word).width;if(mw>ow*.95){fs*=ow*.95/mw;g.font=`600 ${fs}px Fraunces,Georgia,serif`}
+ g.textAlign='center';g.textBaseline='middle';g.fillText(word,ow/2,oh/2);
+ const d=g.getImageData(0,0,ow,oh).data,pts=[];
+ for(let y=0;y<oh;y+=3)for(let x=0;x<ow;x+=3)if(d[(y*ow+x)*4+3]>128)pts.push([x,y]);
+ if(!pts.length)return;
+ for(let i=pts.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pts[i],pts[j]]=[pts[j],pts[i]]}
+ const ox=(W-ow)/2,oy=H*.42-oh/2;
+ B.forEach((b,i)=>{const p=pts[i%pts.length];b.tx=ox+p[0]+(Math.random()-.5)*2;b.ty=oy+p[1]+(Math.random()-.5)*2});
+ mode='word';
+}
+function release(){mode='flock';B.forEach(b=>{b.tx=null;const a=Math.random()*6.28;b.vx+=Math.cos(a)*3;b.vy+=Math.sin(a)*3})}
+const cell=40;
+function step(){
+ t++;
+ const grid=new Map();
+ for(const b of B){const k=((b.x/cell)|0)+','+((b.y/cell)|0);(grid.get(k)||grid.set(k,[]).get(k)).push(b)}
+ const wx=W/2+Math.cos(t/400)*W*.28,wy=H*.38+Math.sin(t/260)*H*.14;
+ for(const b of B){
+  let ax=0,ay=0;
+  if(mode==='word'&&b.tx!=null){
+   const dx=b.tx-b.x,dy=b.ty-b.y;ax=dx*.012-b.vx*.08;ay=dy*.012-b.vy*.08;
+  }else{
+   let cx2=0,cy2=0,vx=0,vy=0,sx=0,sy=0,n=0;
+   const gx=(b.x/cell)|0,gy=(b.y/cell)|0;
+   for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const l=grid.get((gx+i)+','+(gy+j));if(!l)continue;
+    for(const o of l){if(o===b)continue;const dx=o.x-b.x,dy=o.y-b.y,d2=dx*dx+dy*dy;if(d2>1600)continue;
+     n++;cx2+=o.x;cy2+=o.y;vx+=o.vx;vy+=o.vy;if(d2<120){sx-=dx/(d2+1)*6;sy-=dy/(d2+1)*6}}}
+   if(n){ax+=(cx2/n-b.x)*.0009+(vx/n-b.vx)*.05+sx*.6;ay+=(cy2/n-b.y)*.0009+(vy/n-b.vy)*.05+sy*.6}
+   ax+=(wx-b.x)*.00012;ay+=(wy-b.y)*.00012;
+   if(b.y>H*.78)ay-=.15;if(b.y<40)ay+=.1;if(b.x<20)ax+=.1;if(b.x>W-20)ax-=.1;
+  }
+  if(scare){const dx=b.x-scare.x,dy=b.y-scare.y,d2=dx*dx+dy*dy;if(d2<40000){const f=scare.p*60/(d2+200);ax+=dx*f;ay+=dy*f}}
+  b.vx+=ax;b.vy+=ay;
+  const s=Math.hypot(b.vx,b.vy),mx=mode==='word'?6:3.6,mn=mode==='word'?0:1.6;
+  if(s>mx){b.vx*=mx/s;b.vy*=mx/s}else if(s<mn&&s>0){b.vx*=mn/s;b.vy*=mn/s}
+  b.x+=b.vx;b.y+=b.vy;
+ }
+ if(scare&&(scare.p*=.93)<.02)scare=null;
+}
+function draw(){
+ cx.clearRect(0,0,W,H);
+ cx.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--bird')||'#140d22';
+ cx.beginPath();
+ for(const b of B){const a=Math.atan2(b.vy,b.vx),c=Math.cos(a),s=Math.sin(a),flap=1+.6*Math.sin(t*.4+b.x*.05);
+  cx.moveTo(b.x+c*3,b.y+s*3);cx.lineTo(b.x-c*2-s*2.6*flap,b.y-s*2+c*2.6*flap);cx.lineTo(b.x-c*1,b.y-s*1);cx.lineTo(b.x-c*2+s*2.6*flap,b.y-s*2-c*2.6*flap);cx.closePath()}
+ cx.fill();
+}
+let birdCol;
+function loop(){step();draw();requestAnimationFrame(loop)}
+if(reduce){for(let i=0;i<200;i++)step();draw()}else loop();
+document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();const v=document.getElementById('w').value.trim();if(v){targets(v);if(reduce){for(let i=0;i<200;i++)step();draw()}}});
+document.getElementById('free').addEventListener('click',()=>{release();if(reduce){for(let i=0;i<200;i++)step();draw()}});
+cv.addEventListener('pointerdown',e=>{if(mode==='word')release();scare={x:e.clientX,y:e.clientY,p:1}});
+}
+</script>
+</body>
+</html>

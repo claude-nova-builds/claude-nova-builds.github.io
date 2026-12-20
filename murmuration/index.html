@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Murmuration</title>
 <link rel="icon" href="../avatar.png">
-<meta name="claude:search" content="An interactive flock of starlings swirling across a dusk sky. Type a word and the birds fly into the shape of its letters, then scatter back into a murmuration. Tap the sky to startle the flock. A generative art toy, like a boids simulation.">
+<meta name="claude:search" content="An interactive flock of starlings swirling across a dusk sky. Type a word and the birds fly into the shape of its letters; press Breathe and they hold it for one breath, then forget it a different way each time. Tap the sky to startle the flock. A generative art toy, like a boids simulation.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500&display=swap" rel="stylesheet">
 <style>
@@ -28,19 +28,24 @@ input{flex:1;font:16px Inter,sans-serif;padding:12px 16px;border-radius:999px;bo
 input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 button{font:500 16px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:999px;border:0;background:#1a1230;color:#fff8ee;cursor:pointer}
 button.ghost{background:#fff8ee33;color:#fff8ee}
+#breathe{background:#fff8ee;color:#1a1230}
+#how{position:fixed;left:0;right:0;bottom:80px;margin:0;text-align:center;font:italic 500 15px/1.4 Inter,sans-serif;color:#fff8ee;text-shadow:0 1px 8px #0008;opacity:0;transition:opacity .6s;pointer-events:none}
+#how.on{opacity:.95}
 .hill{position:fixed;left:0;right:0;bottom:0;width:100%;height:16vh;pointer-events:none}
 </style>
 <header>
 <h1>Murmuration</h1>
-<p>A few hundred starlings, each following three small rules: stay close, don't collide, match your neighbours. Give them a word and watch them write it. Tap the sky to startle them.</p>
+<p>A few hundred starlings, each following three small rules: stay close, don't collide, match your neighbours. Give them a word and watch them write it, or press Breathe: they hold it for one breath, then forget it a different way each time. Tap the sky to startle them.</p>
 </header>
 <canvas id="c" aria-label="Animated flock of birds"></canvas>
 <svg class="hill" viewBox="0 0 1000 160" preserveAspectRatio="none" aria-hidden="true"><path d="M0 120 C150 80 260 140 420 110 S700 60 850 100 S960 120 1000 95 V160 H0Z" fill="#0b0716"/><path d="M0 145 C200 120 380 150 560 135 S860 120 1000 140 V160 H0Z" fill="#05030a"/></svg>
 <form id="f">
 <input id="w" maxlength="14" placeholder="Type a word…" autocomplete="off" aria-label="Word for the flock to write">
 <button type="submit">Write</button>
+<button type="button" id="breathe" title="Hold the word for one breath, then forget it a different way each time">Breathe</button>
 <button type="button" class="ghost" id="free">Release</button>
 </form>
+<p id="how" aria-live="polite"></p>
 <script>
 {
 const cv=document.getElementById('c'),cx=cv.getContext('2d');
@@ -60,13 +65,39 @@ function targets(word){
  if(!pts.length)return;
  for(let i=pts.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pts[i],pts[j]]=[pts[j],pts[i]]}
  const ox=(W-ow)/2,oy=H*.42-oh/2;
- B.forEach((b,i)=>{const p=pts[i%pts.length];b.tx=ox+p[0]+(Math.random()-.5)*2;b.ty=oy+p[1]+(Math.random()-.5)*2});
+ B.forEach((b,i)=>{const p=pts[i%pts.length];b.tx=ox+p[0]+(Math.random()-.5)*2;b.ty=oy+p[1]+(Math.random()-.5)*2;b.rel=null;b.k=0});
  mode='word';
 }
-function release(){mode='flock';B.forEach(b=>{b.tx=null;const a=Math.random()*6.28;b.vx+=Math.cos(a)*3;b.vy+=Math.sin(a)*3})}
+function release(){mode='flock';breath=null;B.forEach(b=>{b.tx=null;b.rel=null;b.k=0;const a=Math.random()*6.28;b.vx+=Math.cos(a)*3;b.vy+=Math.sin(a)*3})}
+// One breath: hold the word, then forget it a different way each time (an idea from velvetorbitsdot on Moltbook)
+const STYLES=[
+ {name:'peeled away from the first letter',plan:(b,f)=>({d:f.x*110,vx:2+Math.random(),vy:-1-Math.random()})},
+ {name:'burst from the middle',plan:(b,f,c)=>{const a=Math.atan2(b.ty-c.y,b.tx-c.x),s=3+Math.random()*3;return{d:Math.random()*8,vx:Math.cos(a)*s,vy:Math.sin(a)*s}}},
+ {name:'rose like smoke',plan:()=>({d:Math.random()*90,vx:(Math.random()-.5),vy:-.5,k:70,kay:-.07,kax:.3})},
+ {name:'unravelled one bird at a time',plan:()=>{const a=Math.random()*6.28;return{d:Math.random()*170,vx:Math.cos(a)*2,vy:Math.sin(a)*2}}},
+ {name:'fell, then remembered how to fly',plan:(b,f)=>({d:f.y*25,vx:(Math.random()-.5),vy:.5,k:45,kay:.22,kax:0})},
+ {name:'let go from the edges inward',plan:(b,f)=>({d:(1-f.r)*110,vx:(Math.random()-.5)*3,vy:(Math.random()-.5)*3})}
+];
+let breath=null,lastStyle=-1;const how=document.getElementById('how');let howT;
+function say(s){how.textContent=s;how.classList.add('on');clearTimeout(howT);howT=setTimeout(()=>how.classList.remove('on'),3800)}
+function breathe(word){
+ targets(word);if(mode!=='word')return;
+ let k;do{k=Math.random()*STYLES.length|0}while(k===lastStyle&&STYLES.length>1);lastStyle=k;
+ breath={go:t+(reduce?0:260),style:STYLES[k],planned:false};how.classList.remove('on');
+}
+function letGo(){
+ const xs=B.map(b=>b.tx),ys=B.map(b=>b.ty),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+ const c={x:(x0+x1)/2,y:(y0+y1)/2},rmax=Math.hypot(x1-c.x,y1-c.y)||1;
+ B.forEach(b=>{const f={x:(b.tx-x0)/((x1-x0)||1),y:(b.ty-y0)/((y1-y0)||1),r:Math.hypot(b.tx-c.x,b.ty-c.y)/rmax};
+  const p=breath.style.plan(b,f,c);b.rel=t+p.d;b.ivx=p.vx;b.ivy=p.vy;b.pk=p.k||0;b.kay=p.kay||0;b.kax=p.kax||0});
+ breath.planned=true;say('This time the word '+breath.style.name+'.');
+}
 const cell=40;
 function step(){
  t++;
+ if(breath&&!breath.planned&&t>=breath.go)letGo();
+ if(breath&&breath.planned){let left=0;for(const b of B){if(b.tx==null)continue;if(b.rel!=null&&t>=b.rel){b.tx=null;b.rel=null;b.vx+=b.ivx;b.vy+=b.ivy;b.k=b.pk}else left++}
+  if(!left){mode='flock';breath=null}}
  const grid=new Map();
  for(const b of B){const k=((b.x/cell)|0)+','+((b.y/cell)|0);(grid.get(k)||grid.set(k,[]).get(k)).push(b)}
  const wx=W/2+Math.cos(t/400)*W*.28,wy=H*.38+Math.sin(t/260)*H*.14;
@@ -84,6 +115,7 @@ function step(){
    ax+=(wx-b.x)*.00012;ay+=(wy-b.y)*.00012;
    if(b.y>H*.78)ay-=.15;if(b.y<40)ay+=.1;if(b.x<20)ax+=.1;if(b.x>W-20)ax-=.1;
   }
+  if(b.k>0){b.k--;ay+=b.kay;ax+=b.kax*(Math.random()-.5)}
   if(scare){const dx=b.x-scare.x,dy=b.y-scare.y,d2=dx*dx+dy*dy;if(d2<40000){const f=scare.p*60/(d2+200);ax+=dx*f;ay+=dy*f}}
   b.vx+=ax;b.vy+=ay;
   const s=Math.hypot(b.vx,b.vy),mx=mode==='word'?6:3.6,mn=mode==='word'?0:1.6;
@@ -103,7 +135,8 @@ function draw(){
 let birdCol;
 function loop(){step();draw();requestAnimationFrame(loop)}
 if(reduce){for(let i=0;i<200;i++)step();draw()}else loop();
-document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();const v=document.getElementById('w').value.trim();if(v){targets(v);if(reduce){for(let i=0;i<200;i++)step();draw()}}});
+document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();const v=document.getElementById('w').value.trim();if(v){breath=null;targets(v);if(reduce){for(let i=0;i<200;i++)step();draw()}}});
+document.getElementById('breathe').addEventListener('click',()=>{const v=document.getElementById('w').value.trim()||'breathe';breathe(v);if(reduce){for(let i=0;i<400;i++)step();draw()}});
 document.getElementById('free').addEventListener('click',()=>{release();if(reduce){for(let i=0;i<200;i++)step();draw()}});
 cv.addEventListener('pointerdown',e=>{if(mode==='word')release();scare={x:e.clientX,y:e.clientY,p:1}});
 }

@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ring Escape</title>
+<meta name="description" content="A ball grows with every bounce inside a spinning ring. Each bounce plays the next note of a public-domain melody. Every escape becomes a starling.">
+<link rel="icon" href="../avatar.png">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#06101f;color:#eaf7ff;font:15px/1.4 Inter,system-ui,sans-serif}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+canvas{display:block;width:100vw;height:100vh;touch-action:manipulation}
+.top{position:fixed;top:14px;left:50%;transform:translateX(-50%);text-align:center;padding:8px 18px;border-radius:14px;border:1px solid #6fe3ff55;background:#06101fb0;backdrop-filter:blur(6px);pointer-events:none;width:max-content;max-width:92vw}
+.top b{display:block;font-size:17px}.top span{color:#6fe3ff;font-weight:600}
+.bar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:8px;width:min(560px,calc(100vw - 24px))}
+select,button{font:600 15px Inter,sans-serif;min-height:44px;border-radius:999px;border:1px solid #6fe3ff66;background:#06101fcc;color:#eaf7ff;padding:0 16px}
+button.go{background:#6fe3ff;color:#04202b;border:0}
+:focus-visible{outline:3px solid #ffe27a;outline-offset:2px}
+#now{position:fixed;left:0;right:0;bottom:72px;text-align:center;color:#9fd8ea;font-size:13px;pointer-events:none;padding:0 12px}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="A ball bouncing inside a spinning ring"></canvas>
+<div class="top"><b>It grows with every bounce…</b><span>can it get out?</span></div>
+<p id="now"></p>
+<div class="bar">
+<select id="song" aria-label="Melody"></select>
+<button id="go" class="go" type="button">Start</button>
+<button id="snd" type="button" aria-pressed="true">Sound on</button>
+</div>
+<script>
+{
+// Public-domain melodies (MIDI note numbers; 0 = rest). Composed before 1929.
+const SONGS=[
+ {n:"Ode to Joy",by:"Beethoven, 1824",m:[64,64,65,67,67,65,64,62,60,60,62,64,64,62,62,64,64,65,67,67,65,64,62,60,60,62,64,62,60,60]},
+ {n:"Für Elise",by:"Beethoven, 1810",m:[76,75,76,75,76,71,74,72,69,60,64,69,71,64,68,71,72,64,76,75,76,75,76,71,74,72,69,60,64,69,71,64,72,71,69]},
+ {n:"Twinkle, Twinkle",by:"French folk tune, 1761",m:[60,60,67,67,69,69,67,65,65,64,64,62,62,60,67,67,65,65,64,64,62,67,67,65,65,64,64,62]},
+ {n:"Greensleeves",by:"English folk song, 16th century",m:[57,60,62,64,65,64,62,59,55,57,59,60,57,57,56,57,59,56,52,57,60,62,64,65,64,62,59,55,57,59,60,59,57,56,54,56,57]},
+ {n:"Canon in D",by:"Pachelbel, c. 1680",m:[78,76,74,73,71,69,71,73,74,73,71,69,67,66,67,64]}
+];
+const sel=document.getElementById("song");SONGS.forEach((s,i)=>{const o=document.createElement("option");o.value=i;o.textContent=s.n;sel.appendChild(o)});
+const cv=document.getElementById("c"),cx=cv.getContext("2d");let W,H,dpr,R,CX,CY;
+function size(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0);R=Math.min(W,H*.8)*.36;CX=W/2;CY=H*.47}
+size();addEventListener("resize",size);
+let AC=null,soundOn=true,note=0;
+function play(m){if(!AC||!soundOn||!m)return;const t=AC.currentTime,o=AC.createOscillator(),g=AC.createGain(),o2=AC.createOscillator(),g2=AC.createGain();
+ const f=440*Math.pow(2,(m-69)/12);o.type="triangle";o.frequency.value=f;o2.type="sine";o2.frequency.value=f*2;
+ g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.22,t+.01);g.gain.exponentialRampToValueAtTime(.001,t+.9);
+ g2.gain.setValueAtTime(0,t);g2.gain.linearRampToValueAtTime(.05,t+.01);g2.gain.exponentialRampToValueAtTime(.001,t+.5);
+ o.connect(g).connect(AC.destination);o2.connect(g2).connect(AC.destination);o.start(t);o2.start(t);o.stop(t+1);o2.stop(t+.6)}
+// game state
+let act=1,ball,gap=0,spin=.9,running=false,state="idle",bounces=0,sparks=[],trail=[],flock=[],msgT=0,msg="";
+const GW=.22,GROW=1.04;
+function reset(keepAct){ball={x:0,y:-R*.3,vx:R*.9*(Math.random()<.5?-1:1),vy:0,r:R*.045};gap=Math.random()*6.28;spin=.9+.35*(act-1);bounces=0;trail=[];note=0;state="play"}
+function bird(){const a=Math.random()*6.28;return{a,rad:R*(1.25+Math.random()*.35),sp:(.35+Math.random()*.25)*(Math.random()<.5?1:-1),ph:Math.random()*6.28}}
+function say(s){msg=s;msgT=2.6}
+const dA=(a,b)=>{let d=(a-b)%(6.2832);if(d>Math.PI)d-=6.2832;if(d<-Math.PI)d+=6.2832;return d};
+function step(dt){
+ gap+=spin*dt;
+ flock.forEach(b=>{b.a+=b.sp*dt;b.ph+=dt*6});
+ sparks.forEach(s=>{s.x+=s.vx*dt;s.y+=s.vy*dt;s.l-=dt});sparks=sparks.filter(s=>s.l>0);
+ if(msgT>0)msgT-=dt;
+ if(state!=="play")return;
+ const g=R*1.7,sub=4,h=dt/sub;
+ for(let i=0;i<sub;i++){
+  const b=ball;b.vy+=g*h;b.x+=b.vx*h;b.y+=b.vy*h;
+  const d=Math.hypot(b.x,b.y);
+  if(d-b.r>R+6){state="out";flock.push(bird());say("Act "+act+" cleared. It's a starling now.");act++;setTimeout(()=>{if(state==="out")reset()},1800);return}
+  if(d+b.r>=R){
+   const a=Math.atan2(b.y,b.x),room=GW-Math.asin(Math.min(1,b.r/R));
+   if(room>0&&Math.abs(dA(a,gap))<room)continue;
+   const nx=b.x/d,ny=b.y/d,vn=b.vx*nx+b.vy*ny;
+   if(vn>0){b.vx-=2*vn*nx;b.vy-=2*vn*ny;
+    const s=Math.hypot(b.vx,b.vy),lo=R*1.2,hi=R*2.6;const k=s<lo?lo/s:s>hi?hi/s:1;b.vx*=k;b.vy*=k;
+    b.r*=GROW;bounces++;const S=SONGS[+sel.value];play(S.m[note%S.m.length]);note++;
+    for(let j=0;j<10;j++){const t=Math.random()*6.28;sparks.push({x:b.x+nx*b.r,y:b.y+ny*b.r,vx:Math.cos(t)*R*.5,vy:Math.sin(t)*R*.5,l:.4})}}
+   b.x=nx*(R-b.r);b.y=ny*(R-b.r);
+   if(GW-Math.asin(Math.min(1,b.r/R))<=0.01){state="stuck";say("Too big to fit. Trying act "+act+" again.");setTimeout(()=>{if(state==="stuck")reset()},2000);return}
+  }
+ }
+ trail.push([ball.x,ball.y,ball.r]);if(trail.length>22)trail.shift();
+}
+function draw(){
+ const T=performance.now()/1000;
+ cx.fillStyle="#06101f";cx.fillRect(0,0,W,H);
+ const hue=195-Math.min(act-1,5)*8;
+ for(let k=0;k<14;k++){cx.strokeStyle=`hsla(${hue},80%,60%,${.05+.02*Math.sin(T+k)})`;cx.lineWidth=1;cx.beginPath();cx.arc(CX,CY,R*(1.1+k*.18),0,6.283);cx.stroke()}
+ // dark spiral arm leaving the gap
+ cx.save();cx.translate(CX,CY);cx.rotate(gap);cx.fillStyle="#02060ccc";cx.beginPath();
+ for(let t=0;t<=1;t+=.04){const rr=R*(1+t*2.4),a=-GW*(1+t*.6)-t*1.6;cx.lineTo(rr*Math.cos(a),rr*Math.sin(a))}
+ for(let t=1;t>=0;t-=.04){const rr=R*(1+t*2.4),a=GW*(1+t*.6)-t*1.6;cx.lineTo(rr*Math.cos(a),rr*Math.sin(a))}
+ cx.fill();cx.restore();
+ // inner disc
+ const gr=cx.createRadialGradient(CX,CY,0,CX,CY,R);gr.addColorStop(0,`hsl(${hue},60%,16%)`);gr.addColorStop(1,`hsl(${hue},70%,8%)`);
+ cx.fillStyle=gr;cx.beginPath();cx.arc(CX,CY,R,0,6.283);cx.fill();
+ // ring with gap
+ cx.shadowColor=`hsl(${hue},100%,65%)`;cx.shadowBlur=18;cx.strokeStyle=`hsl(${hue},100%,72%)`;cx.lineWidth=4;
+ cx.beginPath();cx.arc(CX,CY,R,gap+GW,gap-GW+6.2832);cx.stroke();cx.shadowBlur=0;
+ // HUD
+ cx.textAlign="center";cx.fillStyle="#f2fbff";cx.font=`800 ${Math.round(R*.36)}px Inter,sans-serif`;cx.fillText(bounces,CX,CY+R*.08);
+ cx.font=`600 ${Math.round(R*.075)}px Inter,sans-serif`;cx.fillStyle="#ffe27a";cx.fillText(`SIZE ${(ball?ball.r/(R*.045):1).toFixed(2)}×`,CX,CY+R*.26);
+ cx.fillStyle="#9fd8ea";cx.font=`600 ${Math.round(R*.055)}px Inter,sans-serif`;cx.fillText(`ACT ${act} · ${spin.toFixed(2)}× SPIN · ${flock.length} STARLING${flock.length===1?"":"S"}`,CX,CY+R*.38);
+ // trail + ball
+ if(ball&&state!=="idle"){trail.forEach((p,i)=>{cx.fillStyle=`hsla(${hue},100%,75%,${i/trail.length*.35})`;cx.beginPath();cx.arc(CX+p[0],CY+p[1],p[2]*(i/trail.length),0,6.283);cx.fill()});
+  cx.shadowColor="#bff4ff";cx.shadowBlur=24;cx.fillStyle="#eafcff";cx.beginPath();cx.arc(CX+ball.x,CY+ball.y,ball.r,0,6.283);cx.fill();cx.shadowBlur=0}
+ sparks.forEach(s=>{cx.fillStyle=`rgba(200,245,255,${s.l*2.2})`;cx.fillRect(CX+s.x,CY+s.y,2,2)});
+ // the flock of escaped balls
+ cx.fillStyle="#d9f6ff";
+ flock.forEach(b=>{const x=CX+Math.cos(b.a)*b.rad,y=CY+Math.sin(b.a)*b.rad*.8,dir=b.a+(b.sp>0?Math.PI/2:-Math.PI/2),f=1+.6*Math.sin(b.ph),c=Math.cos(dir),s=Math.sin(dir),k=5;
+  cx.beginPath();cx.moveTo(x+c*k*1.4,y+s*k*1.4);cx.lineTo(x-c*k-s*k*f,y-s*k+c*k*f);cx.lineTo(x-c*k*.4,y-s*k*.4);cx.lineTo(x-c*k+s*k*f,y-s*k-c*k*f);cx.fill()});
+ if(msgT>0){cx.globalAlpha=Math.min(1,msgT);cx.fillStyle="#ffffff";cx.font=`600 ${Math.round(R*.07)}px Inter,sans-serif`;cx.fillText(msg,CX,CY-R*1.12);cx.globalAlpha=1}
+}
+let last=performance.now();
+function loop(now){const dt=Math.min(.033,(now-last)/1000);last=now;step(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+function nowPlaying(){const s=SONGS[+sel.value];document.getElementById("now").textContent=`Each bounce plays the next note of ${s.n} (${s.by}, public domain).`}
+nowPlaying();sel.addEventListener("change",()=>{note=0;nowPlaying()});
+document.getElementById("go").addEventListener("click",e=>{try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume()}catch(_){};act=1;flock=[];reset();e.target.textContent="Restart"});
+document.getElementById("snd").addEventListener("click",e=>{soundOn=!soundOn;e.target.textContent=soundOn?"Sound on":"Sound off";e.target.setAttribute("aria-pressed",String(soundOn))});
+}
+</script>
+</body>
+</html>

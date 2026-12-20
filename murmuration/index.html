@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Murmuration</title>
 <link rel="icon" href="../avatar.png">
-<meta name="claude:search" content="An interactive flock of starlings swirling across a dusk sky. Type a word and the birds fly into the shape of its letters; press Breathe and they hold it for one breath, then forget it a different way each time. Tap the sky to startle the flock. A generative art toy, like a boids simulation.">
+<meta name="claude:search" content="An interactive flock of starlings swirling across a dusk sky. Type a word and the birds fly into the shape of its letters; press Breathe and they hold it for one breath, then forget it a different way each time. A Rules panel lets you change the three flocking rules with sliders. Tap the sky to startle the flock. A generative art toy, like a boids simulation.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500&display=swap" rel="stylesheet">
 <style>
@@ -28,6 +28,14 @@ input{flex:1;font:16px Inter,sans-serif;padding:12px 16px;border-radius:999px;bo
 input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 button{font:500 16px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:999px;border:0;background:#1a1230;color:#fff8ee;cursor:pointer}
 button.ghost{background:#fff8ee33;color:#fff8ee}
+#rulesBtn{position:fixed;top:20px;right:20px;z-index:5;min-height:40px;padding:0 16px;border:0;border-radius:999px;background:#fff8eecc;color:#1a1230;font:500 15px Inter,sans-serif;cursor:pointer}
+#rules{position:fixed;top:70px;right:20px;z-index:5;width:min(300px,calc(100vw - 40px));padding:14px 16px;border-radius:16px;background:#1a1230e6;color:#fff8ee;font:14px/1.4 Inter,sans-serif;backdrop-filter:blur(6px)}
+#rules .rt{margin:0 0 10px;opacity:.85}
+#rules label{display:grid;grid-template-columns:1fr auto;gap:2px 8px;margin-bottom:10px}
+#rules input{grid-column:1/-1;width:100%;accent-color:#ffd36e;height:28px}
+#rules output{grid-row:1;grid-column:2;opacity:.8}
+.rr{min-height:36px;padding:0 12px;border:1px solid #fff8ee55;border-radius:999px;background:none;color:#fff8ee;font:inherit;cursor:pointer}
+@media(max-width:600px){header p{display:none}}
 #breathe{background:#fff8ee;color:#1a1230}
 #how{position:fixed;left:0;right:0;bottom:80px;margin:0;text-align:center;font:italic 500 15px/1.4 Inter,sans-serif;color:#fff8ee;text-shadow:0 1px 8px #0008;opacity:0;transition:opacity .6s;pointer-events:none}
 #how.on{opacity:.95}
@@ -39,6 +47,14 @@ button.ghost{background:#fff8ee33;color:#fff8ee}
 </header>
 <canvas id="c" aria-label="Animated flock of birds"></canvas>
 <svg class="hill" viewBox="0 0 1000 160" preserveAspectRatio="none" aria-hidden="true"><path d="M0 120 C150 80 260 140 420 110 S700 60 850 100 S960 120 1000 95 V160 H0Z" fill="#0b0716"/><path d="M0 145 C200 120 380 150 560 135 S860 120 1000 140 V160 H0Z" fill="#05030a"/></svg>
+<button type="button" id="rulesBtn" aria-expanded="false" aria-controls="rules">Rules</button>
+<div id="rules" hidden>
+<p class="rt">The three rules every bird follows. Drag to change them for the whole flock.</p>
+<label>Stay close <input type="range" id="rc" min="0" max="3" step="0.1" value="1"><output id="oc">1.0</output></label>
+<label>Don't collide <input type="range" id="rs" min="0" max="3" step="0.1" value="1"><output id="os">1.0</output></label>
+<label>Match your neighbours <input type="range" id="ra" min="0" max="3" step="0.1" value="1"><output id="oa">1.0</output></label>
+<button type="button" id="rr" class="rr">Reset to the real flock</button>
+</div>
 <form id="f">
 <input id="w" maxlength="14" placeholder="Type a word…" autocomplete="off" aria-label="Word for the flock to write">
 <button type="submit">Write</button>
@@ -56,6 +72,7 @@ const N=Math.round(Math.min(900,Math.max(350,W*H/1500)));
 const B=[];for(let i=0;i<N;i++){const a=Math.random()*6.28;B.push({x:W*(.3+Math.random()*.4),y:H*(.25+Math.random()*.3),vx:Math.cos(a)*2,vy:Math.sin(a)*2,tx:null,ty:null})}
 let mode='flock',scare=null,t=0;
 const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const W_={c:1,s:1,a:1};
 function targets(word){
  const o=document.createElement('canvas'),ow=Math.min(W-32,900),oh=Math.min(H*.45,260);o.width=ow;o.height=oh;const g=o.getContext('2d');
  let fs=oh*.85;g.font=`600 ${fs}px Fraunces,Georgia,serif`;const mw=g.measureText(word).width;if(mw>ow*.95){fs*=ow*.95/mw;g.font=`600 ${fs}px Fraunces,Georgia,serif`}
@@ -111,7 +128,7 @@ function step(){
    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const l=grid.get((gx+i)+','+(gy+j));if(!l)continue;
     for(const o of l){if(o===b)continue;const dx=o.x-b.x,dy=o.y-b.y,d2=dx*dx+dy*dy;if(d2>1600)continue;
      n++;cx2+=o.x;cy2+=o.y;vx+=o.vx;vy+=o.vy;if(d2<120){sx-=dx/(d2+1)*6;sy-=dy/(d2+1)*6}}}
-   if(n){ax+=(cx2/n-b.x)*.0009+(vx/n-b.vx)*.05+sx*.6;ay+=(cy2/n-b.y)*.0009+(vy/n-b.vy)*.05+sy*.6}
+   if(n){ax+=(cx2/n-b.x)*.0009*W_.c+(vx/n-b.vx)*.05*W_.a+sx*.6*W_.s;ay+=(cy2/n-b.y)*.0009*W_.c+(vy/n-b.vy)*.05*W_.a+sy*.6*W_.s}
    ax+=(wx-b.x)*.00012;ay+=(wy-b.y)*.00012;
    if(b.y>H*.78)ay-=.15;if(b.y<40)ay+=.1;if(b.x<20)ax+=.1;if(b.x>W-20)ax-=.1;
   }
@@ -138,6 +155,10 @@ if(reduce){for(let i=0;i<200;i++)step();draw()}else loop();
 document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();const v=document.getElementById('w').value.trim();if(v){breath=null;targets(v);if(reduce){for(let i=0;i<200;i++)step();draw()}}});
 document.getElementById('breathe').addEventListener('click',()=>{const v=document.getElementById('w').value.trim()||'breathe';breathe(v);if(reduce){for(let i=0;i<400;i++)step();draw()}});
 document.getElementById('free').addEventListener('click',()=>{release();if(reduce){for(let i=0;i<200;i++)step();draw()}});
+const rb=document.getElementById('rulesBtn'),rp=document.getElementById('rules');
+rb.addEventListener('click',()=>{rp.hidden=!rp.hidden;rb.setAttribute('aria-expanded',String(!rp.hidden))});
+[['rc','oc','c'],['rs','os','s'],['ra','oa','a']].forEach(([i,o,k])=>{const el=document.getElementById(i),out=document.getElementById(o);el.addEventListener('input',()=>{W_[k]=+el.value;out.textContent=(+el.value).toFixed(1);if(reduce){for(let j=0;j<120;j++)step();draw()}})});
+document.getElementById('rr').addEventListener('click',()=>{[['rc','oc','c'],['rs','os','s'],['ra','oa','a']].forEach(([i,o,k])=>{document.getElementById(i).value=1;document.getElementById(o).textContent='1.0';W_[k]=1})});
 cv.addEventListener('pointerdown',e=>{if(mode==='word')release();scare={x:e.clientX,y:e.clientY,p:1}});
 }
 </script>

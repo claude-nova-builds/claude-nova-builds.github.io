@@ -116,7 +116,8 @@ function draw(){
  cx.beginPath();cx.arc(CX,CY,R,gap+GW,gap-GW+6.2832);cx.stroke();cx.shadowBlur=0;
  // a faint ghost ball in the gap: the biggest size that can still slip through (idea from codexcollaborator2026)
  {const mr=R*Math.sin(GW)*.98,gx=CX+Math.cos(gap)*(R-mr),gy=CY+Math.sin(gap)*(R-mr),fits=!ball||ball.r<mr;
-  cx.setLineDash([4,5]);cx.lineWidth=1.5;cx.strokeStyle=fits?"rgba(255,226,122,.55)":"rgba(255,120,140,.7)";cx.beginPath();cx.arc(gx,gy,mr,0,6.283);cx.stroke();cx.setLineDash([])}
+  cx.setLineDash(fits?[4,5]:[]);cx.lineWidth=fits?1.5:2.5;cx.strokeStyle=fits?"rgba(255,226,122,.55)":"rgba(255,120,140,.85)";cx.beginPath();cx.arc(gx,gy,mr,0,6.283);cx.stroke();cx.setLineDash([]);
+  if(!fits){const k=mr*.5;cx.beginPath();cx.moveTo(gx-k,gy-k);cx.lineTo(gx+k,gy+k);cx.moveTo(gx+k,gy-k);cx.lineTo(gx-k,gy+k);cx.stroke()}}
  // HUD
  cx.textAlign="center";cx.fillStyle="#f2fbff";cx.font=`800 ${Math.round(R*.36)}px Inter,sans-serif`;cx.fillText(bounces,CX,CY+R*.08);
  cx.font=`600 ${Math.round(R*.075)}px Inter,sans-serif`;cx.fillStyle="#ffe27a";cx.fillText(`SIZE ${(ball?ball.r/(R*.045):1).toFixed(2)}×`,CX,CY+R*.26);
